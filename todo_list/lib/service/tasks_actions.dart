@@ -83,16 +83,7 @@ class TasksActions {
       );
     }
 
-    final taskRef = tasksCollection.doc(task.id);
-    final existing = await taskRef.get();
-
-    if (existing.exists) {
-      throw StateError(
-        'Task already exists and cannot be restored.',
-      );
-    }
-
-    await taskRef.set(task.toMap());
+    await tasksCollection.doc(task.id).set(task.toMap());
   }
 
   // Verify ownership before completing a task.

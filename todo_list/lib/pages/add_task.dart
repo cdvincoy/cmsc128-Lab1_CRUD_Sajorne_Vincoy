@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:todo_list/models/task.dart';
 import 'package:todo_list/service/category_actions.dart';
 import 'package:todo_list/helper_functions/category_method.dart';
@@ -57,6 +58,18 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
   // Create task
   void addTask() {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please sign in before creating a task.'),
+        ),
+      );
+
+      return;
+    }
+
     if (titleController.text.trim().isEmpty ||
         selectedCategory == null ||
         selectedPriority == null ||
@@ -82,6 +95,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
     final Task newTask = Task(
       id: '',
+      ownerUid: user.uid,
       title: titleController.text.trim(),
       dueDate: finalDueDate,
       timeCreated: DateTime.now(),
@@ -207,7 +221,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
               ),
 
               child: StreamBuilder<List<String>>(
-                stream: categoryActions.readCategories(),
+                stream: categoryActions.readCategoryNames(),
                 builder: (context, snapshot) {
                   final categories = snapshot.data ?? [];
 

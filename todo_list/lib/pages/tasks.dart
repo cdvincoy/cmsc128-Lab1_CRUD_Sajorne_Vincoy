@@ -105,12 +105,12 @@ class _TasksPageState extends State<TasksPage> {
     );
   }
 
-  // method for initializing defaualt categories
-  @override
-  void initState() {
-    super.initState();
-    categoryActions.createCategories();
-  }
+  // // method for initializing defaualt categories
+  // @override
+  // void initState() {
+  //   super.initState();
+  //   categoryActions.createCategories();
+  // }
 
   Future<void> completedTask(Task task, bool isCompleted) async {
     await tasksActions.completeTask(task.id, isCompleted);

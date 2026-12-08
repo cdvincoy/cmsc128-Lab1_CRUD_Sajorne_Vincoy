@@ -232,23 +232,20 @@ class ProfilePage extends StatelessWidget {
                     onPressed: () async {
                       final shouldLogout = await showDialog<bool>(
                         context: context,
-                        builder: (context) {
+                        builder: (dialogContext) {
                           return AlertDialog(
                           title: const Text('Log Out'),
                           content: const Text('Are you sure you want to log out?'),
                           actions: [
                             TextButton(
                               onPressed: () {
-                                Navigator.pop(context, false);
+                                Navigator.pop(dialogContext, false);
                               },
                               child: const Text('Cancel'),
                               ),
                               TextButton(
                                 onPressed: () {
-
-                                  MaterialPageRoute(
-                                    builder: (context) => const LoginPage(),
-                                  );
+                                  Navigator.pop(dialogContext, true);
                                 },
                                 child: const Text('Log Out'),
                                 ),
@@ -259,6 +256,14 @@ class ProfilePage extends StatelessWidget {
 
                       if (shouldLogout == true) {
                         await FirebaseAuth.instance.signOut();
+
+                        if (!context.mounted) return;
+
+                        Navigator.of(context).pushAndRemoveUntil(
+                          MaterialPageRoute(builder: (context) => const LoginPage(),
+                          ),
+                          (route) => false,
+                        );
                       }
                     },
 

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:todo_list/pages/tasks.dart';
 import 'package:todo_list/theme/colors.dart';
 import 'package:todo_list/pages/signup.dart';
 import 'package:todo_list/service/auth_service.dart';
-import 'package:todo_list/pages/profile_page.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 
 class LoginPage extends StatefulWidget {
@@ -280,7 +280,7 @@ class _LoginPageState extends State<LoginPage> {
                                 if (success){
                                     Navigator.pushReplacement(
                                       context, 
-                                      MaterialPageRoute(builder: (context) => const ProfilePage(),
+                                      MaterialPageRoute(builder: (context) => const TasksPage(),
                                       ),
                                     );
                                 }

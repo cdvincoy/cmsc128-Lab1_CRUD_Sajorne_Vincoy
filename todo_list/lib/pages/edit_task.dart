@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'package:todo_list/models/task.dart';
 import 'package:todo_list/service/category_actions.dart';
 import 'package:todo_list/helper_functions/category_method.dart';
@@ -17,6 +18,7 @@ class EditTaskPage extends StatefulWidget {
 
 class _EditTaskPageState extends State<EditTaskPage> {
   late TextEditingController titleController;
+
   final CategoryActions categoryActions = CategoryActions();
 
   String? selectedCategory;
@@ -30,9 +32,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
 
     final task = widget.task;
 
-    titleController = TextEditingController(
-      text: task.title,
-    );
+    titleController = TextEditingController(text: task.title);
 
     selectedCategory = task.category;
     selectedPriority = task.priority;
@@ -46,7 +46,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
     super.dispose();
   }
 
-  // Select due date
+  // Select due date.
   Future<void> selectDueDate() async {
     final DateTime? pickedDate = await showDatePicker(
       context: context,
@@ -62,7 +62,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
     }
   }
 
-  // Select due time
+  // Select due time.
   Future<void> selectDueTime() async {
     final TimeOfDay? pickedTime = await showTimePicker(
       context: context,
@@ -76,7 +76,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
     }
   }
 
-  // Save changes
+  // Save changes.
   void saveChanges() {
     if (titleController.text.trim().isEmpty ||
         selectedCategory == null ||
@@ -88,7 +88,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
           content: Text('Please complete all required fields.'),
         ),
       );
-
       return;
     }
 
@@ -101,8 +100,11 @@ class _EditTaskPageState extends State<EditTaskPage> {
     );
 
     final task = widget.task;
+
+    // REFACTORED: Preserve the original task owner when editing.
     final Task updatedTask = Task(
       id: task.id,
+      ownerUid: task.ownerUid,
       title: titleController.text.trim(),
       dueDate: finalDueDate,
       timeCreated: task.timeCreated,
@@ -123,7 +125,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
       appBar: AppBar(
         backgroundColor: const Color(0xFFF7F7F9),
         elevation: 0,
-
         leading: IconButton(
           onPressed: () {
             Navigator.pop(context);
@@ -133,7 +134,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
             color: Colors.black,
           ),
         ),
-
         title: const Text(
           'Edit Task',
           style: TextStyle(
@@ -147,10 +147,8 @@ class _EditTaskPageState extends State<EditTaskPage> {
       // FORM
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-
           children: [
             // TASK TITLE
             const Text(
@@ -160,9 +158,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             TextField(
               controller: titleController,
               decoration: InputDecoration(
@@ -181,25 +177,18 @@ class _EditTaskPageState extends State<EditTaskPage> {
             // CATEGORY
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-
               children: [
                 const Text(
                   'Category',
-
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-
                 IconButton(
                   onPressed: () {
-                    showManageCategoriesBox(
-                      context,
-                      categoryActions,
-                    );
+                    showManageCategoriesBox(context, categoryActions);
                   },
-
                   icon: const Icon(
                     Icons.settings_outlined,
                     size: 20,
@@ -207,22 +196,17 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 ),
               ],
             ),
-
             const SizedBox(height: 8),
-
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-              ),
-
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
               ),
-
               child: StreamBuilder<List<String>>(
-                stream: categoryActions.readCategories(),
+                // REFACTORED: The dropdown needs category names, not Category objects.
+                stream: categoryActions.readCategoryNames(),
                 builder: (context, snapshot) {
                   final categories = snapshot.data ?? [];
 
@@ -233,20 +217,16 @@ class _EditTaskPageState extends State<EditTaskPage> {
 
                   return DropdownButtonFormField<String>(
                     initialValue: currentCategory,
-
                     decoration: const InputDecoration(
                       labelText: 'Select a category',
                     ),
                     items: [
-                      ...categories.map(
-                        (category) {
-                          return DropdownMenuItem<String>(
-                            value: category,
-                            child: Text(category),
-                          );
-                        },
-                      ),
-
+                      ...categories.map((category) {
+                        return DropdownMenuItem<String>(
+                          value: category,
+                          child: Text(category),
+                        );
+                      }),
                       const DropdownMenuItem<String>(
                         value: '__create_category__',
                         child: Text('+ Add New Category'),
@@ -254,8 +234,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                     ],
                     onChanged: (value) async {
                       if (value == '__create_category__') {
-                        final category =
-                            await showCreateCategoryBox(
+                        final category = await showCreateCategoryBox(
                           context,
                           categoryActions,
                         );
@@ -286,9 +265,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             Row(
               children: [
                 _priorityButton('High'),
@@ -309,39 +286,31 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             GestureDetector(
               onTap: selectDueDate,
-
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
-
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
                 ),
-
                 child: Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
-
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       selectedDueDate == null
                           ? 'Select a date'
                           : '${selectedDueDate!.month}/'
-                            '${selectedDueDate!.day}/'
-                            '${selectedDueDate!.year}',
+                              '${selectedDueDate!.day}/'
+                              '${selectedDueDate!.year}',
                       style: TextStyle(
                         color: selectedDueDate == null
                             ? const Color(0xFF777777)
                             : Colors.black,
                       ),
                     ),
-
                     const Icon(
                       Icons.calendar_today,
                       size: 20,
@@ -361,25 +330,18 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             GestureDetector(
               onTap: selectDueTime,
-
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
-
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
                 ),
-
                 child: Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
-
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       selectedDueTime == null
@@ -391,7 +353,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
                             : Colors.black,
                       ),
                     ),
-
                     const Icon(
                       Icons.access_time,
                       size: 20,
@@ -407,20 +368,16 @@ class _EditTaskPageState extends State<EditTaskPage> {
             SizedBox(
               width: double.infinity,
               height: 55,
-
               child: ElevatedButton(
                 onPressed: saveChanges,
-
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF002366),
                   foregroundColor: Colors.white,
                   elevation: 0,
-
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(30),
                   ),
                 ),
-
                 child: const Text(
                   'SAVE CHANGES',
                   style: TextStyle(
@@ -436,7 +393,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
     );
   }
 
-  // Priority button
+  // Priority button.
   Widget _priorityButton(String text) {
     final bool isSelected = selectedPriority == text;
 
@@ -447,24 +404,17 @@ class _EditTaskPageState extends State<EditTaskPage> {
             selectedPriority = text;
           });
         },
-
         child: Container(
           height: 45,
-
           decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFF002366)
-                : Colors.white,
+            color: isSelected ? const Color(0xFF002366) : Colors.white,
             borderRadius: BorderRadius.circular(12),
           ),
-
           child: Center(
             child: Text(
               text,
               style: TextStyle(
-                color: isSelected
-                    ? Colors.white
-                    : Colors.black,
+                color: isSelected ? Colors.white : Colors.black,
                 fontWeight: FontWeight.w500,
               ),
             ),
