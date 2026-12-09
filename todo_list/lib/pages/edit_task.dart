@@ -219,7 +219,13 @@ class _EditTaskPageState extends State<EditTaskPage> {
                 // Retrieve category names for the dropdown.
                 stream: categoryActions.readCategoryNames(),
                 builder: (context, snapshot) {
-                  final categories = snapshot.data ?? [];
+                  final categories = [...?snapshot.data];
+                  final taskCategory = widget.task.category;
+                  if (widget.task.listId != null &&
+                      taskCategory.isNotEmpty &&
+                      !categories.contains(taskCategory)) {
+                    categories.add(taskCategory);
+                  }
 
                   // Keep the selected category only if it still exists.
                   final currentCategory =

@@ -52,6 +52,8 @@ class AuthService {
         'email': normalizedEmail,
       });
 
+      batch.set(db.collection('memberNames').doc(uid), {'username': name});
+
       batch.set(db.collection('usernames').doc(name), {
         'uid': uid,
         'email': normalizedEmail,

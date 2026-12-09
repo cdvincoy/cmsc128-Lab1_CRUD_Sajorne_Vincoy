@@ -260,6 +260,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
           'username': username,
         });
 
+        batch.set(db.collection('memberNames').doc(user.uid), {
+          'username': username,
+        });
+
         // Keep the email lookup synchronized with the new username
         final currentEmail = (user.email ?? '').trim().toLowerCase();
 
