@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -11,6 +12,7 @@ class EditProfilePage extends StatefulWidget {
 }
 
 class _EditProfilePageState extends State<EditProfilePage> {
+  // Controllers hold the values entered in the profile fields.
   final TextEditingController usernameController =
       TextEditingController();
 
@@ -21,8 +23,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
       TextEditingController();
 
   final TextEditingController confirmPasswordController =
-  TextEditingController();
+      TextEditingController();
 
+  // Track loading, saving, and password visibility states.
   bool isLoading = true;
   bool isSaving = false;
   bool isPasswordVisible = false;
@@ -34,31 +37,49 @@ class _EditProfilePageState extends State<EditProfilePage> {
     loadProfile();
   }
 
+  // Load the currently authenticated user's profile from Firestore.
   Future<void> loadProfile() async {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
+      if (!mounted) return;
+
       setState(() {
         isLoading = false;
       });
       return;
     }
 
-    final document = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .get();
+    try {
+      // Each user's profile is stored under their Firebase UID.
+      final document = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
 
-    final data = document.data();
+      final data = document.data();
 
-    usernameController.text = data?['username'] ?? '';
-    emailController.text = data?['email'] ?? user.email ?? '';
+      if (!mounted) return;
+
+      // Populate the fields with the user's existing information.
+      usernameController.text = data?['username'] ?? '';
+      emailController.text = data?['email'] ?? user.email ?? '';
+    } catch (e) {
+      Fluttertoast.showToast(
+        msg: 'Unable to load profile. Please try again.',
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+    }
+
+    if (!mounted) return;
 
     setState(() {
       isLoading = false;
     });
   }
 
+  // Dispose controllers when the page is removed.
   @override
   void dispose() {
     usernameController.dispose();
@@ -68,6 +89,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.dispose();
   }
 
+  // Validate and save the user's updated profile information.
   Future<void> saveProfile() async {
     final user = FirebaseAuth.instance.currentUser;
 
@@ -78,18 +100,30 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final newPassword = passwordController.text;
     final confirmPassword = confirmPasswordController.text;
 
+    // Check whether the new password matches its confirmation.
     if (newPassword.isNotEmpty && newPassword != confirmPassword) {
       Fluttertoast.showToast(
         msg: 'Passwords do not match.',
         backgroundColor: Colors.red,
         textColor: Colors.white,
-        );
-        return;
+      );
+      return;
     }
 
+    // Check whether the required profile fields are filled in.
     if (username.isEmpty || email.isEmpty) {
       Fluttertoast.showToast(
         msg: 'Username and email are required.',
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+      return;
+    }
+
+    // Validate the password before performing any profile updates.
+    if (newPassword.isNotEmpty && newPassword.length < 6) {
+      Fluttertoast.showToast(
+        msg: 'Password must be at least 6 characters.',
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
@@ -116,19 +150,21 @@ class _EditProfilePageState extends State<EditProfilePage> {
           textColor: Colors.white,
         );
 
-        setState(() {
-          isSaving = false;
-        });
+        if (mounted) {
+          setState(() {
+            isSaving = false;
+          });
+        }
 
         return;
       }
 
-      // Update email in Firebase Authentication.
+      // Request email verification before changing the Firebase Auth email.
       if (email != user.email) {
         await user.verifyBeforeUpdateEmail(email);
       }
 
-      // Update username and email in Firestore.
+      // Update the profile document belonging to the authenticated user.
       await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -137,22 +173,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         'email': email,
       });
 
-      // Update password if the user entered a new one.
+      // Update the password only when the user entered a new one.
       if (newPassword.isNotEmpty) {
-        if (newPassword.length < 6) {
-          Fluttertoast.showToast(
-            msg: 'Password must be at least 6 characters.',
-            backgroundColor: Colors.red,
-            textColor: Colors.white,
-          );
-
-          setState(() {
-            isSaving = false;
-          });
-
-          return;
-        }
-
         await user.updatePassword(newPassword);
       }
 
@@ -164,7 +186,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
       if (!mounted) return;
 
-      Navigator.pop(context);
+      // Return to the previous page using GoRouter.
+      context.pop();
     } on FirebaseAuthException catch (e) {
       String message = 'Unable to update profile.';
 
@@ -201,6 +224,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    // Show a loading indicator while the profile is being retrieved.
     if (isLoading) {
       return const Scaffold(
         backgroundColor: Color(0xFFF7F7F9),
@@ -236,7 +260,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           children: [
             const SizedBox(height: 30),
 
-            // Profile picture
+            // Display the user's profile picture placeholder.
             Stack(
               alignment: Alignment.bottomRight,
               children: [
@@ -250,7 +274,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   ),
                 ),
 
-                // Change profile picture button
+                // Profile picture upload is not implemented yet.
                 Container(
                   decoration: const BoxDecoration(
                     color: Colors.white,
@@ -273,7 +297,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
             const SizedBox(height: 30),
 
-            // Username
+            // Username field.
             const Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -306,7 +330,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
             const SizedBox(height: 20),
 
-            // Email
+            // Email field.
             const Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -340,7 +364,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
             const SizedBox(height: 20),
 
-            // Password
+            // New password field.
             const Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -386,9 +410,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
             const SizedBox(height: 12),
 
+            // Confirm password field.
             TextField(
               controller: confirmPasswordController,
-              obscureText: !isPasswordVisible,
+              obscureText: !isConfirmPasswordVisible,
               decoration: InputDecoration(
                 hintText: 'Confirm new password',
                 filled: true,
@@ -404,22 +429,22 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 suffixIcon: IconButton(
                   onPressed: () {
                     setState(() {
-                      isConfirmPasswordVisible = !isConfirmPasswordVisible;
+                      isConfirmPasswordVisible =
+                          !isConfirmPasswordVisible;
                     });
                   },
                   icon: Icon(
-                    isPasswordVisible
+                    isConfirmPasswordVisible
                         ? Icons.visibility
                         : Icons.visibility_off,
                   ),
                 ),
               ),
             ),
-            
 
             const SizedBox(height: 30),
 
-            // Save Changes button
+            // Save the updated profile information.
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -457,7 +482,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
             const SizedBox(height: 15),
 
-            // Cancel button
+            // Return to the previous page without saving changes.
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -466,7 +491,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 onPressed: isSaving
                     ? null
                     : () {
-                        Navigator.pop(context);
+                        context.pop();
                       },
 
                 child: const Text(
