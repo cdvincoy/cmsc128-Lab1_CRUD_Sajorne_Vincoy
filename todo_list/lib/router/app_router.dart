@@ -80,6 +80,10 @@ final appRouter = GoRouter(
     // If the user is logged in and tries to access a public page, they are redirected to the Tasks home page.
     if (loggedIn && publicPage) return AppRoutes.tasks;
 
+    if (loc == AppRoutes.editTask && state.extra is! Task) {
+      return AppRoutes.tasks;
+    }
+
     return null;
   },
 
@@ -99,7 +103,12 @@ final appRouter = GoRouter(
     GoRoute(path: AppRoutes.profile, builder: (c, s) => const ProfilePage()),
     GoRoute(path: AppRoutes.editProfile, builder: (c, s) => const EditProfilePage()),
     GoRoute(path: AppRoutes.createList, builder: (context, state) => const CreateListPage(),),
-    GoRoute(path: AppRoutes.listDetails, builder: (context, state) => ListDetailsPage(listId: state.pathParameters['listId']!,),
+    GoRoute(
+      path: AppRoutes.listDetails,
+      builder: (context, state) {
+        final listId = state.pathParameters['listId']!;
+        return ListDetailsPage(key: ValueKey(listId), listId: listId);
+      },
     ),
   ],
 );
