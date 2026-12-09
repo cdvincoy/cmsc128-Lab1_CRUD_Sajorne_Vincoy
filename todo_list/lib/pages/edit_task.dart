@@ -113,6 +113,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
     final Task updatedTask = Task(
       id: task.id,
       ownerUid: task.ownerUid,
+      listId: task.listId,
       title: titleController.text.trim(),
       dueDate: finalDueDate,
       timeCreated: task.timeCreated,

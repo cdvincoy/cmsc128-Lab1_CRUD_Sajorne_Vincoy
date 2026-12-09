@@ -13,6 +13,8 @@ import 'package:todo_list/pages/add_task.dart';
 import 'package:todo_list/pages/edit_task.dart';
 import 'package:todo_list/pages/profile_page.dart';
 import 'package:todo_list/pages/edit_profile.dart';
+import 'package:todo_list/pages/create_list.dart';
+import 'package:todo_list/pages/list_details.dart';
 
 // AUTHENTICATION LISTENER
 // Makes GoRouter re-check its redirect whenever Firebase Authentication detects a change in login state
@@ -45,6 +47,8 @@ class AppRoutes {
   static const editTask = '/tasks/edit';
   static const profile = '/profile';
   static const editProfile = '/profile/edit';
+  static const createList = '/tasks/create-list';
+  static const listDetails = '/tasks/lists/:listId';
 }
 
 // MAIN ROUTER CONFIGURATION
@@ -94,5 +98,8 @@ final appRouter = GoRouter(
     ),
     GoRoute(path: AppRoutes.profile, builder: (c, s) => const ProfilePage()),
     GoRoute(path: AppRoutes.editProfile, builder: (c, s) => const EditProfilePage()),
+    GoRoute(path: AppRoutes.createList, builder: (context, state) => const CreateListPage(),),
+    GoRoute(path: AppRoutes.listDetails, builder: (context, state) => ListDetailsPage(listId: state.pathParameters['listId']!,),
+    ),
   ],
 );

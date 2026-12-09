@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:todo_list/router/app_router.dart';
-
-import 'package:todo_list/service/tasks_actions.dart';
-import 'package:todo_list/service/category_actions.dart';
-import 'package:todo_list/models/task.dart';
-
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:table_calendar/table_calendar.dart';
+
+import 'package:todo_list/router/app_router.dart';
+import 'package:todo_list/models/task.dart';
+import 'package:todo_list/models/collaborative_list.dart';
+import 'package:todo_list/service/tasks_actions.dart';
+import 'package:todo_list/service/list_actions.dart';
 
 class TasksPage extends StatefulWidget {
   const TasksPage({super.key});
@@ -16,56 +17,91 @@ class TasksPage extends StatefulWidget {
 }
 
 class _TasksPageState extends State<TasksPage> {
-  
-  // Services responsible for communicating with Firestore
+  // Services responsible for communicating with Firestore.
   final TasksActions tasksActions = TasksActions();
-  final CategoryActions categoryActions = CategoryActions();
+  final ListActions listActions = ListActions();
 
-  // Controls whether the user sees the calendar or scheduled tasks
+  // Controls the Scheduled and Calendar views.
   bool showCalendar = false;
 
-  // Calendar navigation and selection dates
+  // Controls whether Personal or Collaborative tasks are displayed.
+  bool showCollaborative = false;
+
+  // Calendar navigation and selection dates.
   DateTime focusedDay = DateTime.now();
   DateTime selectedDay = DateTime.now();
 
-  // Add Task
+  // Decide which page the Add button should open.
   Future<void> openAddTaskPage() async {
+    // Open Create List in Collaborative mode.
+    if (!showCalendar && showCollaborative) {
+      final bool? created = await context.push<bool>(
+        AppRoutes.createList,
+      );
 
-    // Uses GoRouter to open the Add Task page
-    // Waits for the newly created task to be returned
+      if (!mounted) return;
+
+      if (created == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Collaborative list created successfully!'),
+          ),
+        );
+      }
+
+      return;
+    }
+
+    // Open Add Task in Personal or Calendar mode.
+    await openTaskForm();
+  }
+
+  // Open the Add Task page and save a personal task.
+  Future<void> openTaskForm() async {
     final Task? newTask = await context.push<Task>(
       AppRoutes.addTask,
     );
 
-    // If a task was returned, save it through the Firestore service
+    if (!mounted) return;
+
     if (newTask != null) {
-      await tasksActions.createTask(newTask);
+      final Task taskToSave = Task(
+        id: newTask.id,
+        ownerUid: newTask.ownerUid,
+        listId: null,
+        title: newTask.title,
+        dueDate: newTask.dueDate,
+        timeCreated: newTask.timeCreated,
+        category: newTask.category,
+        priority: newTask.priority,
+        isCompleted: newTask.isCompleted,
+      );
+
+      await tasksActions.createTask(taskToSave);
     }
   }
 
-  // Edit Task
-  Future<void> editTask(Task task) async {
+  // Show a collaborative list.
+  void openList(CollaborativeList list) {
+    context.push('/tasks/lists/${list.id}');
+  }
 
-    // Opens the Edit Task page using the centralized router
-    // The selected Task object is passed using the extra parameter
+  // Edit Task.
+  Future<void> editTask(Task task) async {
     final Task? updatedTask = await context.push<Task>(
       AppRoutes.editTask,
       extra: task,
     );
 
-    // If the Edit Task page returns an updated task, save the changes through the Firestore service
+    if (!mounted) return;
+
     if (updatedTask != null) {
       await tasksActions.updateTask(updatedTask);
     }
   }
 
-  // Delete Task
+  // Delete Task.
   Future<void> deleteTask(Task task) async {
-
-    // Keep a copy of the task so it can be restored if the user chooses the Undo action
-    final Task deletedTask = task;
-
-    // Ask the user to confirm before deleting
     final confirmDelete = await showDialog<bool>(
       context: context,
       builder: (context) {
@@ -95,56 +131,446 @@ class _TasksPageState extends State<TasksPage> {
       },
     );
 
-    // Stop if the user cancels the deletion
-    if (confirmDelete != true) {
-      return;
-    }
+    if (confirmDelete != true) return;
 
-    // Requests deletion through the Firestore service
-    // Firestore Security Rules must verify that the current
-    // user owns this task before allowing deletion
-    await tasksActions.deleteTask(deletedTask.id);
+    await tasksActions.deleteTask(task.id);
 
     if (!mounted) return;
 
-    // Shows confirmation and provides an Undo action
+    // Only the original creator can restore a deleted task.
+    final bool canUndo =
+        FirebaseAuth.instance.currentUser?.uid == task.ownerUid;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Task deleted'),
         duration: const Duration(seconds: 5),
-        persist: false,
-        action: SnackBarAction(
-          label: 'UNDO',
-          onPressed: () async {
-
-            // Restores the deleted task through the service
-            // Backend rules must also protect this write
-            await tasksActions.undoDelete(deletedTask);
-          },
-        ),
+        action: canUndo
+            ? SnackBarAction(
+                label: 'UNDO',
+                onPressed: () async {
+                  await tasksActions.undoDelete(task);
+                },
+              )
+            : null,
       ),
     );
   }
 
-  // Complete Task
+  // Complete or uncomplete a task.
   Future<void> completedTask(Task task, bool isCompleted) async {
-
-    // Updates the completion status through Firestore
-    // The backend must verify ownership before accepting the update
     await tasksActions.completeTask(task.id, isCompleted);
   }
 
+  // Build the Personal and Collaborative selector.
+  Widget buildTaskSourceSelector() {
+    return Row(
+      children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: () {
+              setState(() {
+                showCollaborative = false;
+              });
+            },
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                color: !showCollaborative
+                    ? const Color(0xFF002366)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(25),
+              ),
+              child: Center(
+                child: Text(
+                  'Personal',
+                  style: TextStyle(
+                    color: !showCollaborative
+                        ? Colors.white
+                        : const Color(0xFF555555),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            onTap: () {
+              setState(() {
+                showCollaborative = true;
+              });
+            },
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                color: showCollaborative
+                    ? const Color(0xFF002366)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(25),
+              ),
+              child: Center(
+                child: Text(
+                  'Collaborative',
+                  style: TextStyle(
+                    color: showCollaborative
+                        ? Colors.white
+                        : const Color(0xFF555555),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
-  // Build UI
+  // Build the collaborative list cards.
+  Widget buildCollaborativeLists(List<CollaborativeList> lists) {
+    if (lists.isEmpty) {
+      return const Center(
+        child: Text(
+          'No collaborative lists yet.\nTap + to create your first list!',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 16,
+            color: Color(0xFF777777),
+            height: 1.5,
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 100),
+      children: [
+        const Text(
+          'My Collaborative Lists',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...lists.map((list) {
+          return GestureDetector(
+            onTap: () => openList(list),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8EDF7),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.folder_outlined,
+                      color: Color(0xFF002366),
+                      size: 28,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          list.name,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          '${list.memberUids.length} members',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Color(0xFF777777),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right,
+                    color: Color(0xFF777777),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // Build the Scheduled personal task view.
+  Widget buildScheduledView(
+    List<Task> tasks,
+    List<Task> activeTasks,
+    List<Task> completedTasks,
+  ) {
+    if (tasks.isEmpty) {
+      return const Center(
+        child: Text(
+          'No tasks yet.\nAdd a task to get started!',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 16,
+            color: Color(0xFF777777),
+            height: 1.5,
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 100),
+      children: [
+        ...activeTasks.map((task) => buildTaskCard(task)),
+        if (completedTasks.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          const Text(
+            'Tasks Done',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...completedTasks.map((task) => buildTaskCard(task)),
+        ],
+      ],
+    );
+  }
+
+  // Build an individual task card.
+  Widget buildTaskCard(Task task) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Checkbox(
+            value: task.isCompleted,
+            onChanged: (value) {
+              completedTask(task, value ?? false);
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.title,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    decoration: task.isCompleted
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${task.category} • ${task.priority}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Color(0xFF777777),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Due: ${task.dueDate.month}/'
+                  '${task.dueDate.day}/'
+                  '${task.dueDate.year} '
+                  '${TimeOfDay.fromDateTime(task.dueDate).format(context)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF999999),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: () => editTask(task),
+            icon: const Icon(
+              Icons.edit_outlined,
+              color: Color(0xFF002366),
+            ),
+            tooltip: 'Edit task',
+          ),
+          IconButton(
+            onPressed: () => deleteTask(task),
+            icon: const Icon(
+              Icons.delete_outline,
+              color: Colors.red,
+            ),
+            tooltip: 'Delete task',
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Build the Calendar view.
+  Widget buildCalendarView(List<Task> tasks) {
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 100),
+      children: [
+        TableCalendar(
+          firstDay: DateTime.utc(2020, 1, 1),
+          lastDay: DateTime.utc(2030, 12, 31),
+          focusedDay: focusedDay,
+          rowHeight: 35,
+          selectedDayPredicate: (day) {
+            return isSameDay(selectedDay, day);
+          },
+          onDaySelected: (selected, focused) {
+            setState(() {
+              selectedDay = selected;
+              focusedDay = focused;
+            });
+          },
+          eventLoader: (day) {
+            return tasks.where((task) {
+              return isSameDay(task.dueDate, day);
+            }).toList();
+          },
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Tasks for ${selectedDay.month}/${selectedDay.day}/${selectedDay.year}',
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...tasks.where((task) {
+          return isSameDay(task.dueDate, selectedDay);
+        }).map((task) {
+          return ListTile(
+            title: Text(task.title),
+            subtitle: Text(
+              '${task.category} • ${task.priority}\n'
+              '${TimeOfDay.fromDateTime(task.dueDate).format(context)}',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: () => editTask(task),
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: Color(0xFF002366),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => deleteTask(task),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.red,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // Build the personal task stream.
+  Widget buildTaskStream() {
+    return StreamBuilder<List<Task>>(
+      stream: tasksActions.readTasks(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Text('Loading your tasks...'),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('Error loading tasks'),
+          );
+        }
+
+        final tasks = snapshot.data ?? [];
+
+        final activeTasks = tasks
+            .where((task) => !task.isCompleted)
+            .toList();
+
+        final completedTasks = tasks
+            .where((task) => task.isCompleted)
+            .toList();
+
+        if (showCalendar) {
+          return buildCalendarView(tasks);
+        }
+
+        return buildScheduledView(
+          tasks,
+          activeTasks,
+          completedTasks,
+        );
+      },
+    );
+  }
+
+  // Build the collaborative list stream.
+  Widget buildCollaborativeListStream() {
+    return StreamBuilder<List<CollaborativeList>>(
+      stream: listActions.readMyLists(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Text('Loading collaborative lists...'),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('Error loading collaborative lists'),
+          );
+        }
+
+        final lists = snapshot.data ?? [];
+
+        return buildCollaborativeLists(lists);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F9),
-
       appBar: AppBar(
         backgroundColor: const Color(0xFFF7F7F9),
         elevation: 0,
-
         title: const Text(
           'Todo',
           style: TextStyle(
@@ -153,10 +579,7 @@ class _TasksPageState extends State<TasksPage> {
             fontWeight: FontWeight.bold,
           ),
         ),
-
         actions: [
-
-          // Opens the Profile page through GoRouter
           IconButton(
             onPressed: () {
               context.push(AppRoutes.profile);
@@ -168,18 +591,12 @@ class _TasksPageState extends State<TasksPage> {
           ),
         ],
       ),
-
-      // Main Body
       body: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
-
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-
           children: [
-
             const SizedBox(height: 20),
-
             const Text(
               'My Tasks',
               style: TextStyle(
@@ -187,13 +604,11 @@ class _TasksPageState extends State<TasksPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 20),
 
+            // Scheduled and Calendar selector.
             Row(
               children: [
-
-                // Scheduled tab
                 Expanded(
                   child: GestureDetector(
                     onTap: () {
@@ -201,17 +616,14 @@ class _TasksPageState extends State<TasksPage> {
                         showCalendar = false;
                       });
                     },
-
                     child: Container(
                       height: 45,
-
                       decoration: BoxDecoration(
                         color: !showCalendar
                             ? const Color(0xFF002366)
                             : Colors.white,
                         borderRadius: BorderRadius.circular(25),
                       ),
-
                       child: Center(
                         child: Text(
                           'Scheduled',
@@ -226,10 +638,7 @@ class _TasksPageState extends State<TasksPage> {
                     ),
                   ),
                 ),
-
                 const SizedBox(width: 10),
-
-                // Calendar tab
                 Expanded(
                   child: GestureDetector(
                     onTap: () {
@@ -237,17 +646,14 @@ class _TasksPageState extends State<TasksPage> {
                         showCalendar = true;
                       });
                     },
-
                     child: Container(
                       height: 45,
-
                       decoration: BoxDecoration(
                         color: showCalendar
                             ? const Color(0xFF002366)
                             : Colors.white,
                         borderRadius: BorderRadius.circular(25),
                       ),
-
                       child: Center(
                         child: Text(
                           'Calendar',
@@ -265,363 +671,30 @@ class _TasksPageState extends State<TasksPage> {
               ],
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
+            // Show the Personal and Collaborative selector only in Scheduled.
+            if (!showCalendar) ...[
+              buildTaskSourceSelector(),
+              const SizedBox(height: 12),
+            ],
 
-            // Task Stream
+            // Display personal tasks or collaborative lists.
             Expanded(
-              child: StreamBuilder<List<Task>>(
-
-                // Requests tasks from the Firestore service.
-                stream: tasksActions.readTasks(),
-
-                builder: (context, snapshot) {
-
-                  // Display loading indicator while fetching tasks
-                  if (snapshot.connectionState ==
-                      ConnectionState.waiting) {
-                    return const Center(
-                      child: Text('Loading your tasks...'),
-                    );
-                  }
-
-                  // Display an error if Firestore rejects the request
-                  // or another stream error occurs
-                  if (snapshot.hasError) {
-                    return const Center(
-                      child: Text('Error loading tasks'),
-                    );
-                  }
-
-                  // Get the retrieved tasks
-                  final tasks = snapshot.data ?? [];
-
-                  // Separate unfinished and completed tasks
-                  final activeTasks = tasks
-                      .where((task) => !task.isCompleted)
-                      .toList();
-
-                  final completedTasks = tasks
-                      .where((task) => task.isCompleted)
-                      .toList();
-
-                  // Calendar View
-                  if (showCalendar) {
-                    return ListView(
-                      padding: const EdgeInsets.only(bottom: 100),
-
-                      children: [
-
-                        TableCalendar(
-                          firstDay: DateTime.utc(2020, 1, 1),
-                          lastDay: DateTime.utc(2030, 12, 31),
-
-                          focusedDay: focusedDay,
-                          rowHeight: 35,
-
-                          // Highlights the selected calendar date
-                          selectedDayPredicate: (day) {
-                            return isSameDay(selectedDay, day);
-                          },
-
-                          // Updates the selected and focused dates
-                          onDaySelected: (selected, focused) {
-                            setState(() {
-                              selectedDay = selected;
-                              focusedDay = focused;
-                            });
-                          },
-
-                          // Shows tasks with due dates on each day
-                          eventLoader: (day) {
-                            return tasks.where((task) {
-                              return isSameDay(task.dueDate, day);
-                            }).toList();
-                          },
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        Text(
-                          'Tasks for ${selectedDay.month}/${selectedDay.day}/${selectedDay.year}',
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Displays tasks scheduled for the selected date
-                        ...tasks.where((task) {
-                          return isSameDay(task.dueDate, selectedDay);
-                        }).map((task) {
-
-                          return ListTile(
-                            title: Text(task.title),
-
-                            subtitle: Text(
-                              '${task.category} • ${task.priority}\n'
-                              '${TimeOfDay.fromDateTime(task.dueDate).format(context)}',
-                            ),
-
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-
-                                // Edit selected task
-                                IconButton(
-                                  onPressed: () => editTask(task),
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    color: Color(0xFF002366),
-                                  ),
-                                ),
-
-                                // Delete selected task
-                                IconButton(
-                                  onPressed: () => deleteTask(task),
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: Colors.red,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                      ],
-                    );
-                  }
-
-                  // Empty Task View
-                  if (tasks.isEmpty) {
-                    return const Center(
-                      child: Text(
-                        'No tasks yet.\nAdd a task to get started!',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: Color(0xFF777777),
-                          height: 1.5,
-                        ),
-                      ),
-                    );
-                  }
-
-                  // Scheduled Task View
-                  return ListView(
-                    children: [
-
-                      // Display unfinished tasks
-                      ...activeTasks.map((task) {
-
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(16),
-
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-
-                          child: Row(
-                            children: [
-
-                              // Checkbox for completing a task
-                              Checkbox(
-                                value: task.isCompleted,
-                                onChanged: (value) {
-                                  completedTask(task, value ?? false);
-                                },
-                              ),
-
-                              const SizedBox(width: 8),
-
-                              // Task details
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-
-                                    Text(
-                                      task.title,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-
-                                    const SizedBox(height: 6),
-
-                                    Text(
-                                      '${task.category} • ${task.priority}',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        color: Color(0xFF777777),
-                                      ),
-                                    ),
-
-                                    const SizedBox(height: 4),
-
-                                    Text(
-                                      'Due: ${task.dueDate.month}/'
-                                      '${task.dueDate.day}/'
-                                      '${task.dueDate.year} '
-                                      '${TimeOfDay.fromDateTime(task.dueDate).format(context)}',
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        color: Color(0xFF999999),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-
-                              // Edit task
-                              IconButton(
-                                onPressed: () => editTask(task),
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  color: Color(0xFF002366),
-                                ),
-                                tooltip: 'Edit task',
-                              ),
-
-                              // Delete task
-                              IconButton(
-                                onPressed: () => deleteTask(task),
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.red,
-                                ),
-                                tooltip: 'Delete task',
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-
-                      // Completed Tasks
-                      if (completedTasks.isNotEmpty) ...[
-
-                        const SizedBox(height: 20),
-
-                        const Text(
-                          'Tasks Done',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Displays completed tasks
-                        ...completedTasks.map((task) {
-
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(16),
-
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-
-                            child: Row(
-                              children: [
-
-                                // Checkbox for changing completion status
-                                Checkbox(
-                                  value: task.isCompleted,
-                                  onChanged: (value) {
-                                    completedTask(task, value ?? false);
-                                  },
-                                ),
-
-                                const SizedBox(width: 8),
-
-                                // Task details
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-
-                                      Text(
-                                        task.title,
-                                        style: const TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-
-                                      const SizedBox(height: 6),
-
-                                      Text(
-                                        '${task.category} • ${task.priority}',
-                                        style: const TextStyle(
-                                          fontSize: 14,
-                                          color: Color(0xFF777777),
-                                        ),
-                                      ),
-
-                                      const SizedBox(height: 4),
-
-                                      Text(
-                                        'Due: ${task.dueDate.month}/'
-                                        '${task.dueDate.day}/'
-                                        '${task.dueDate.year} '
-                                        '${TimeOfDay.fromDateTime(task.dueDate).format(context)}',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          color: Color(0xFF999999),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Edit task
-                                IconButton(
-                                  onPressed: () => editTask(task),
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    color: Color(0xFF002366),
-                                  ),
-                                  tooltip: 'Edit task',
-                                ),
-
-                                // Delete task
-                                IconButton(
-                                  onPressed: () => deleteTask(task),
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: Colors.red,
-                                  ),
-                                  tooltip: 'Delete task',
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                      ],
-                    ],
-                  );
-                },
-              ),
+              child: showCalendar
+                  ? buildTaskStream()
+                  : showCollaborative
+                      ? buildCollaborativeListStream()
+                      : buildTaskStream(),
             ),
           ],
         ),
       ),
 
-      // Add Task Button
+      // Context-aware Add button.
       floatingActionButton: FloatingActionButton(
-        // Opens the Add Task page through GoRouter.
         onPressed: openAddTaskPage,
-
         backgroundColor: const Color(0xFF002366),
-
         child: const Icon(
           Icons.add,
           color: Colors.white,

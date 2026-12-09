@@ -71,4 +71,26 @@ class ListActions {
 
     return collaborativeList;
   }
+
+  // Listen to one collaborative list in real time.
+  Stream<CollaborativeList> watchList(String listId) {
+    final uid = _currentUid;
+
+    return listsCollection.doc(listId).snapshots().map((snapshot) {
+      if (!snapshot.exists) {
+        throw StateError('List does not exist.');
+      }
+
+      final collaborativeList = CollaborativeList.fromMap(
+        snapshot.id,
+        snapshot.data()!,
+      );
+
+      if (!collaborativeList.memberUids.contains(uid)) {
+        throw StateError('You are not a member of this list.');
+      }
+
+      return collaborativeList;
+    });
+  }
 }
