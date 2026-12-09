@@ -528,7 +528,25 @@ The integration process involved combining the task management features with the
 
 The final implementation connects the authenticated user to the appropriate task records and applies ownership-based access control.
 
-## Database Inspection
+Firebase Authentication and Cloud Firestore have separate responsibilities.
+
+Firebase Authentication manages:
+- user identity
+- email/password changes
+- authentication state
+- login and logout
+
+Cloud Firestore manages:
+- username
+- email address
+- other data associated with the user (tasks later)
+
+The user's Firebase Authentication UID is used as the document ID for the corresponding Firestore user record.
+
+### Database Inspection
+
+User account records can be inspected through the Firebase Console's Cloud Firestore database interface.
+The users collection contains the profile information associated with each registered account. Passwords are not visible in these Firestore documents because password credentials are managed by Firebase Authentication.
 
 User account and task records can be inspected through the Firebase Console's Cloud Firestore database interface.
 
