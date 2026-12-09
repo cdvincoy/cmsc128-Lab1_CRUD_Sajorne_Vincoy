@@ -5,7 +5,6 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:todo_list/theme/colors.dart';
 
 class AuthService {
-
   // SIGN UP
   Future<bool> signUp({
     required String username,
@@ -13,14 +12,17 @@ class AuthService {
     required String password,
   }) async {
     final name = username.trim().toLowerCase();
+    final normalizedEmail = email.trim().toLowerCase();
     User? createdUser;
 
     try {
       final db = FirebaseFirestore.instance;
 
-      // Check username before creating the account
-      final existing = await db.collection('usernames').doc(name).get();
-      if (existing.exists) {
+      // Check whether the username is already taken.
+      final existingUsername =
+          await db.collection('usernames').doc(name).get();
+
+      if (existingUsername.exists) {
         Fluttertoast.showToast(
           msg: 'Username is already taken.',
           toastLength: Toast.LENGTH_SHORT,
@@ -32,24 +34,50 @@ class AuthService {
         return false;
       }
 
-      // Create the account
-      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      // Check whether the email already has a lookup record.
+      final existingEmail =
+          await db.collection('emails').doc(normalizedEmail).get();
+
+      if (existingEmail.exists) {
+        Fluttertoast.showToast(
+          msg: 'An account already exists with this email.',
+          toastLength: Toast.LENGTH_SHORT,
+          gravity: ToastGravity.BOTTOM,
+          backgroundColor: Colors.red,
+          textColor: Colors.white,
+          fontSize: 14.0,
+        );
+        return false;
+      }
+
+      // Create the Firebase Authentication account.
+      final credential =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
-      createdUser = cred.user!;
+
+      createdUser = credential.user!;
       final uid = createdUser.uid;
 
-      // Write both documents
+      // Save the profile and both lookup documents together.
       final batch = db.batch();
+
       batch.set(db.collection('users').doc(uid), {
         'username': name,
-        'email': email.trim(),
+        'email': normalizedEmail,
       });
+
       batch.set(db.collection('usernames').doc(name), {
         'uid': uid,
-        'email': email.trim(),
+        'email': normalizedEmail,
       });
+
+      batch.set(db.collection('emails').doc(normalizedEmail), {
+        'uid': uid,
+        'username': name,
+      });
+
       await batch.commit();
 
       Fluttertoast.showToast(
@@ -60,6 +88,7 @@ class AuthService {
         textColor: Colors.white,
         fontSize: 14.0,
       );
+
       return true;
     } on FirebaseAuthException catch (e) {
       String message = 'Something went wrong.';
@@ -82,12 +111,14 @@ class AuthService {
         textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
+
       return false;
     } on FirebaseException catch (e) {
-      // Firestore failed 
-      // Remove the half-created Auth account so they can retry.
       debugPrint('Firestore error: ${e.code} - ${e.message}');
+
+      // Remove the newly created Auth account if Firestore saving fails.
       await createdUser?.delete();
+
       Fluttertoast.showToast(
         msg: 'Username unavailable or save failed. Try again.',
         toastLength: Toast.LENGTH_SHORT,
@@ -96,10 +127,12 @@ class AuthService {
         textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
+
       return false;
     } catch (e) {
       debugPrint('Sign-up error: $e');
       await createdUser?.delete();
+
       Fluttertoast.showToast(
         msg: 'Unable to create account. Please try again.',
         toastLength: Toast.LENGTH_SHORT,
@@ -108,6 +141,7 @@ class AuthService {
         textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
+
       return false;
     }
   }
@@ -120,7 +154,7 @@ class AuthService {
     try {
       String email = identifier.trim();
 
-      // If the user entered a username, find the linked email.
+      // If the user entered a username, retrieve its linked email.
       if (!identifier.contains('@')) {
         final doc = await FirebaseFirestore.instance
             .collection('usernames')
@@ -182,6 +216,7 @@ class AuthService {
       return false;
     } catch (e) {
       debugPrint('Login error: $e');
+
       Fluttertoast.showToast(
         msg: 'Unable to log in. Please try again.',
         toastLength: Toast.LENGTH_SHORT,
@@ -201,7 +236,7 @@ class AuthService {
   }) async {
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(
-        email: email,
+        email: email.trim(),
       );
 
       Fluttertoast.showToast(
