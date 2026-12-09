@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:todo_list/theme/colors.dart';
-import 'package:todo_list/pages/signup.dart';
 import 'package:todo_list/service/auth_service.dart';
-import 'package:todo_list/pages/profile_page.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
+import 'package:todo_list/router/app_router.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -13,17 +13,21 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  // Controllers store the login credentials entered by the user.
   final TextEditingController identifierController =
       TextEditingController();
 
   final TextEditingController passwordController =
       TextEditingController();
 
+  // Controls whether the password is visible or hidden.
   bool isPasswordVisible = false;
 
+  // Display the forgot password dialog.
   void showForgotPassword() {
     final TextEditingController recoveryEmailController =
         TextEditingController();
+
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -50,12 +54,15 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ),
           actions: [
+            // Close the dialog without sending a recovery link.
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
               },
               child: const Text('Cancel'),
             ),
+
+            // Send a password recovery email through AuthService.
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.mainButton,
@@ -83,6 +90,7 @@ class _LoginPageState extends State<LoginPage> {
                 if (!dialogContext.mounted) return;
 
                 if (success) {
+                  // Close the dialog after the recovery request succeeds.
                   Navigator.pop(dialogContext);
 
                   passwordController.clear();
@@ -94,10 +102,12 @@ class _LoginPageState extends State<LoginPage> {
         );
       },
     ).then((_) {
+      // Release the recovery email controller after closing the dialog.
       recoveryEmailController.dispose();
     });
   }
 
+  // Dispose controllers when the login page is removed.
   @override
   void dispose() {
     identifierController.dispose();
@@ -109,10 +119,11 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F9),
+
       body: SafeArea(
         child: Column(
           children: [
-            // Logo Section
+            // Display the application logo.
             Expanded(
               flex: 4,
               child: Center(
@@ -124,7 +135,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
 
-            // Login 
+            // Login form section.
             Expanded(
               flex: 6,
               child: ClipPath(
@@ -132,12 +143,14 @@ class _LoginPageState extends State<LoginPage> {
                 child: Container(
                   width: double.infinity,
                   color: AppColors.mainButton,
+
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(32,75,32,30,),
+                    padding: const EdgeInsets.fromLTRB(32, 75, 32, 30),
+
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Email Section
+                        // Username or email input field.
                         const Text(
                           'Username or Email',
                           style: TextStyle(
@@ -148,6 +161,7 @@ class _LoginPageState extends State<LoginPage> {
                         ),
 
                         const SizedBox(height: 12),
+
                         TextField(
                           controller: identifierController,
                           style: const TextStyle(
@@ -181,7 +195,7 @@ class _LoginPageState extends State<LoginPage> {
 
                         const SizedBox(height: 20),
 
-                        // Password Section
+                        // Password input field.
                         const Text(
                           'Password',
                           style: TextStyle(
@@ -225,8 +239,7 @@ class _LoginPageState extends State<LoginPage> {
                             suffixIcon: IconButton(
                               onPressed: () {
                                 setState(() {
-                                  isPasswordVisible =
-                                      !isPasswordVisible;
+                                  isPasswordVisible = !isPasswordVisible;
                                 });
                               },
                               icon: Icon(
@@ -239,6 +252,7 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
 
+                        // Navigate to the forgot password process.
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
@@ -256,43 +270,47 @@ class _LoginPageState extends State<LoginPage> {
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 decoration: TextDecoration.underline,
-                                decorationColor: Colors.white
+                                decorationColor: Colors.white,
                               ),
                             ),
                           ),
                         ),
+
                         const SizedBox(height: 70),
-                        // Login Button
+
+                        // Authenticate the user through AuthService.
                         Center(
                           child: SizedBox(
                             width: 235,
                             height: 58,
+
                             child: ElevatedButton(
-                              onPressed: () async{
-                                final success =
-                                await AuthService().logIn(
-                                  identifier: identifierController.text.trim(),
+                              onPressed: () async {
+                                final success = await AuthService().logIn(
+                                  identifier:
+                                      identifierController.text.trim(),
                                   password: passwordController.text,
                                 );
 
                                 if (!context.mounted) return;
 
-                                if (success){
-                                    Navigator.pushReplacement(
-                                      context, 
-                                      MaterialPageRoute(builder: (context) => const ProfilePage(),
-                                      ),
-                                    );
+                                // Navigate to the Tasks page after successful login.
+                                // The router also handles authentication redirects.
+                                if (success) {
+                                  context.go(AppRoutes.tasks);
                                 }
                               },
+
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFF7F7F9),
+                                backgroundColor:
+                                    const Color(0xFFF7F7F9),
                                 foregroundColor: AppColors.mainButton,
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(35),
                                 ),
                               ),
+
                               child: const Text(
                                 'LOG IN',
                                 style: TextStyle(
@@ -306,6 +324,7 @@ class _LoginPageState extends State<LoginPage> {
 
                         const SizedBox(height: 20),
 
+                        // Provide a link for users who do not have an account.
                         Center(
                           child: Wrap(
                             alignment: WrapAlignment.center,
@@ -317,14 +336,10 @@ class _LoginPageState extends State<LoginPage> {
                                   fontSize: 14,
                                 ),
                               ),
+
                               GestureDetector(
                                 onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => const SignUpPage(),
-                                    ),
-                                  );
+                                  context.push(AppRoutes.signup);
                                 },
                                 child: const Text(
                                   'Sign Up',
@@ -353,6 +368,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
+// Custom clipper creates the curved top edge of the login panel.
 class PannelClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {

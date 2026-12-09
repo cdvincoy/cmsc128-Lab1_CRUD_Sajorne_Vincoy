@@ -5,20 +5,24 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:todo_list/theme/colors.dart';
 
 class AuthService {
+  // SIGN UP
   Future<bool> signUp({
     required String username,
     required String email,
     required String password,
   }) async {
-    try {
-      // Check if username already exists
-      final usernameQuery = await FirebaseFirestore.instance
-          .collection('users')
-          .where('username', isEqualTo: username)
-          .limit(1)
-          .get();
+    final name = username.trim().toLowerCase();
+    final normalizedEmail = email.trim().toLowerCase();
+    User? createdUser;
 
-      if (usernameQuery.docs.isNotEmpty) {
+    try {
+      final db = FirebaseFirestore.instance;
+
+      // Check whether the username is already taken.
+      final existingUsername =
+          await db.collection('usernames').doc(name).get();
+
+      if (existingUsername.exists) {
         Fluttertoast.showToast(
           msg: 'Username is already taken.',
           toastLength: Toast.LENGTH_SHORT,
@@ -30,20 +34,35 @@ class AuthService {
         return false;
       }
 
-      // Create Firebase Authentication account
-      final userCredential =
+      // Create the Firebase Authentication account.
+      final credential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email,
+        email: email.trim(),
         password: password,
       );
 
-      final uid = userCredential.user!.uid;
+      createdUser = credential.user!;
+      final uid = createdUser.uid;
 
-      // Create Firestore user document
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
-        'username': username,
-        'email': email,
+      // Save the profile and both lookup documents together.
+      final batch = db.batch();
+
+      batch.set(db.collection('users').doc(uid), {
+        'username': name,
+        'email': normalizedEmail,
       });
+
+      batch.set(db.collection('usernames').doc(name), {
+        'uid': uid,
+        'email': normalizedEmail,
+      });
+
+      batch.set(db.collection('emails').doc(normalizedEmail), {
+        'uid': uid,
+        'username': name,
+      });
+
+      await batch.commit();
 
       Fluttertoast.showToast(
         msg: 'Account created successfully!',
@@ -72,19 +91,38 @@ class AuthService {
         msg: message,
         toastLength: Toast.LENGTH_SHORT,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
-        textColor: Colors.white,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
+        fontSize: 14.0,
+      );
+
+      return false;
+    } on FirebaseException catch (e) {
+      debugPrint('Firestore error: ${e.code} - ${e.message}');
+
+      // Remove the newly created Auth account if Firestore saving fails.
+      await createdUser?.delete();
+
+      Fluttertoast.showToast(
+        msg: 'Username unavailable or save failed. Try again.',
+        toastLength: Toast.LENGTH_SHORT,
+        gravity: ToastGravity.BOTTOM,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
 
       return false;
     } catch (e) {
+      debugPrint('Sign-up error: $e');
+      await createdUser?.delete();
+
       Fluttertoast.showToast(
         msg: 'Unable to create account. Please try again.',
         toastLength: Toast.LENGTH_SHORT,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
-        textColor: Colors.white,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
 
@@ -92,6 +130,7 @@ class AuthService {
     }
   }
 
+  // LOG IN
   Future<bool> logIn({
     required String identifier,
     required String password,
@@ -99,15 +138,14 @@ class AuthService {
     try {
       String email = identifier.trim();
 
-      // If the user entered a username, find the linked email.
+      // If the user entered a username, retrieve its linked email.
       if (!identifier.contains('@')) {
-        final usernameQuery = await FirebaseFirestore.instance
-            .collection('users')
-            .where('username', isEqualTo: identifier.trim())
-            .limit(1)
+        final doc = await FirebaseFirestore.instance
+            .collection('usernames')
+            .doc(identifier.trim().toLowerCase())
             .get();
 
-        if (usernameQuery.docs.isEmpty) {
+        if (!doc.exists) {
           Fluttertoast.showToast(
             msg: 'No account found with this username.',
             toastLength: Toast.LENGTH_SHORT,
@@ -116,11 +154,10 @@ class AuthService {
             textColor: Colors.white,
             fontSize: 14.0,
           );
-
           return false;
         }
 
-        email = usernameQuery.docs.first.data()['email'];
+        email = doc.data()!['email'];
       }
 
       // Firebase Authentication verifies the password.
@@ -155,19 +192,21 @@ class AuthService {
         msg: message,
         toastLength: Toast.LENGTH_SHORT,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
+        backgroundColor: const Color(0xFFFFE5E5),
         textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
 
       return false;
     } catch (e) {
+      debugPrint('Login error: $e');
+
       Fluttertoast.showToast(
         msg: 'Unable to log in. Please try again.',
         toastLength: Toast.LENGTH_SHORT,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
-        textColor: Colors.white,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
         fontSize: 14.0,
       );
 
@@ -175,12 +214,13 @@ class AuthService {
     }
   }
 
+  // RESET PASSWORD
   Future<bool> resetPassword({
     required String email,
   }) async {
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(
-        email: email,
+        email: email.trim(),
       );
 
       Fluttertoast.showToast(
@@ -207,8 +247,8 @@ class AuthService {
         msg: errorMessage,
         toastLength: Toast.LENGTH_LONG,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
-        textColor: Colors.white,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
       );
 
       return false;
@@ -217,8 +257,8 @@ class AuthService {
         msg: 'Something went wrong. Please try again.',
         toastLength: Toast.LENGTH_LONG,
         gravity: ToastGravity.BOTTOM,
-        backgroundColor:const Color(0xFFFFE5E5),
-        textColor: Colors.white,
+        backgroundColor: const Color(0xFFFFE5E5),
+        textColor: const Color(0xFFB00020),
       );
 
       return false;

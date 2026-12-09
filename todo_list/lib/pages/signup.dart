@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:todo_list/theme/colors.dart';
-import 'package:todo_list/pages/login.dart';
+import 'package:go_router/go_router.dart';
 import 'package:todo_list/service/auth_service.dart';
 
 class SignUpPage extends StatefulWidget {
@@ -83,12 +83,7 @@ class _SignUpPageState extends State<SignUpPage> {
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const LoginPage(),
-      ),
-    );
+    context.go('/login');
   }
 
   @override
@@ -375,13 +370,7 @@ class _SignUpPageState extends State<SignUpPage> {
                             ),
                             GestureDetector(
                               onTap: () {
-                                Navigator.pushReplacement(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        const LoginPage(),
-                                  ),
-                                );
+                                context.go('/login');
                               },
                               child: const Text(
                                 'Login',

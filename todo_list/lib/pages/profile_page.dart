@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:todo_list/pages/edit_profile.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:todo_list/pages/login.dart';
+import 'package:go_router/go_router.dart';
+import 'package:todo_list/router/app_router.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    // Get the currently authenticated Firebase user.
     final user = FirebaseAuth.instance.currentUser;
 
+    // Display a message if no user is currently logged in.
     if (user == null) {
       return const Scaffold(
         body: Center(
@@ -19,12 +21,15 @@ class ProfilePage extends StatelessWidget {
       );
     }
 
+    // Listen for changes to the profile document of the logged-in user.
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .snapshots(),
+
       builder: (context, snapshot) {
+        // Show a loading indicator while retrieving profile information.
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(
@@ -33,6 +38,7 @@ class ProfilePage extends StatelessWidget {
           );
         }
 
+        // Get the profile information from the Firestore document.
         final data = snapshot.data?.data() as Map<String, dynamic>?;
 
         final username = data?['username'] ?? 'User';
@@ -64,7 +70,7 @@ class ProfilePage extends StatelessWidget {
               children: [
                 const SizedBox(height: 30),
 
-                // Profile picture
+                // Display the user's profile picture placeholder.
                 CircleAvatar(
                   radius: 55,
                   backgroundColor: const Color(0xFF002366),
@@ -77,7 +83,7 @@ class ProfilePage extends StatelessWidget {
 
                 const SizedBox(height: 16),
 
-                // Greeting
+                // Display a greeting using the user's username.
                 Text(
                   'Hello, $username!',
                   style: const TextStyle(
@@ -88,7 +94,7 @@ class ProfilePage extends StatelessWidget {
 
                 const SizedBox(height: 6),
 
-                // User email
+                // Display the user's email address.
                 Text(
                   email,
                   style: const TextStyle(
@@ -99,7 +105,7 @@ class ProfilePage extends StatelessWidget {
 
                 const SizedBox(height: 30),
 
-                // Personal Information section
+                // Display the user's personal information.
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
@@ -121,7 +127,7 @@ class ProfilePage extends StatelessWidget {
 
                       const SizedBox(height: 20),
 
-                      // Username
+                      // Username information.
                       const Text(
                         'Username',
                         style: TextStyle(
@@ -142,7 +148,7 @@ class ProfilePage extends StatelessWidget {
 
                       const SizedBox(height: 16),
 
-                      // Email
+                      // Email information.
                       const Text(
                         'Email',
                         style: TextStyle(
@@ -163,7 +169,7 @@ class ProfilePage extends StatelessWidget {
 
                       const SizedBox(height: 16),
 
-                      // Password
+                      // Display a masked password for privacy.
                       const Text(
                         'Password',
                         style: TextStyle(
@@ -187,19 +193,14 @@ class ProfilePage extends StatelessWidget {
 
                 const SizedBox(height: 20),
 
-                // Edit Profile button
+                // Navigate to the Edit Profile page.
                 SizedBox(
                   width: double.infinity,
                   height: 50,
 
                   child: ElevatedButton(
                     onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const EditProfilePage(),
-                        ),
-                      );
+                      context.push(AppRoutes.editProfile);
                     },
 
                     style: ElevatedButton.styleFrom(
@@ -223,39 +224,48 @@ class ProfilePage extends StatelessWidget {
 
                 const SizedBox(height: 20),
 
-                // Log Out button
+                // Log out the currently authenticated user.
                 SizedBox(
                   width: double.infinity,
                   height: 50,
 
                   child: OutlinedButton(
                     onPressed: () async {
+                      // Ask the user to confirm before logging out.
                       final shouldLogout = await showDialog<bool>(
                         context: context,
-                        builder: (context) {
+                        builder: (dialogContext) {
                           return AlertDialog(
-                          title: const Text('Log Out'),
-                          content: const Text('Are you sure you want to log out?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context, false);
-                              },
-                              child: const Text('Cancel'),
+                            title: const Text('Log Out'),
+                            content: const Text(
+                              'Are you sure you want to log out?',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(dialogContext, false);
+                                },
+                                child: const Text('Cancel'),
                               ),
                               TextButton(
                                 onPressed: () {
-                                  Navigator.pop(context, true);
+                                  Navigator.pop(dialogContext, true);
                                 },
                                 child: const Text('Log Out'),
-                                ),
-                          ],
-                        );
-                      },
+                              ),
+                            ],
+                          );
+                        },
                       );
 
+                      // Sign out only if the user confirms.
                       if (shouldLogout == true) {
                         await FirebaseAuth.instance.signOut();
+
+                        if (!context.mounted) return;
+
+                        // GoRouter redirects the logged-out user to onboarding.
+                        context.go(AppRoutes.onboard);
                       }
                     },
 
