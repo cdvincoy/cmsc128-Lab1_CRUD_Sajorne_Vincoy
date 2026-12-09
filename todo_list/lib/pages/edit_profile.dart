@@ -37,9 +37,66 @@ class _EditProfilePageState extends State<EditProfilePage> {
     loadProfile();
   }
 
+
+
+  // Synchronize the email after Firebase confirms the change.
+  Future<void> syncVerifiedEmail(User user) async {
+    await user.reload();
+
+    final refreshedUser = FirebaseAuth.instance.currentUser;
+    if (refreshedUser == null || refreshedUser.email == null) return;
+
+    final newEmail = refreshedUser.email!.trim().toLowerCase();
+    final db = FirebaseFirestore.instance;
+
+    final userRef = db.collection('users').doc(refreshedUser.uid);
+    final userDoc = await userRef.get();
+
+    if (!userDoc.exists) return;
+
+    final data = userDoc.data()!;
+    final oldEmail = (data['email'] ?? '').toString().toLowerCase();
+    final username = (data['username'] ?? '').toString();
+
+    if (oldEmail == newEmail) return;
+
+    // Check whether the new email lookup belongs to another account.
+    final newEmailDoc =
+        await db.collection('emails').doc(newEmail).get();
+
+    if (newEmailDoc.exists &&
+        newEmailDoc.data()?['uid'] != refreshedUser.uid) {
+      throw StateError('This email is already linked to another account.');
+    }
+
+    final batch = db.batch();
+
+    if (oldEmail.isNotEmpty) {
+      batch.delete(db.collection('emails').doc(oldEmail));
+    }
+
+    batch.set(db.collection('emails').doc(newEmail), {
+      'uid': refreshedUser.uid,
+      'username': username,
+    });
+
+    batch.set(db.collection('usernames').doc(username), {
+      'uid': refreshedUser.uid,
+      'email': newEmail,
+    });
+
+    batch.update(userRef, {
+      'email': newEmail,
+    });
+
+    await batch.commit();
+  }
+
+
+
   // Load the currently authenticated user's profile from Firestore.
   Future<void> loadProfile() async {
-    final user = FirebaseAuth.instance.currentUser;
+    var user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
       if (!mounted) return;
@@ -51,20 +108,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
 
     try {
-      // Each user's profile is stored under their Firebase UID.
+      // Check whether the user has verified a pending email change.
+      await syncVerifiedEmail(user);
+
+      user = FirebaseAuth.instance.currentUser;
+
       final document = await FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(user!.uid)
           .get();
 
       final data = document.data();
 
       if (!mounted) return;
 
-      // Populate the fields with the user's existing information.
       usernameController.text = data?['username'] ?? '';
       emailController.text = data?['email'] ?? user.email ?? '';
     } catch (e) {
+      debugPrint('Load profile error: $e');
+
       Fluttertoast.showToast(
         msg: 'Unable to load profile. Please try again.',
         backgroundColor: Colors.red,
@@ -79,6 +141,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     });
   }
 
+
   // Dispose controllers when the page is removed.
   @override
   void dispose() {
@@ -89,18 +152,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.dispose();
   }
 
+
   // Validate and save the user's updated profile information.
   Future<void> saveProfile() async {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) return;
 
-    final username = usernameController.text.trim();
+    final username = usernameController.text.trim().toLowerCase();
     final email = emailController.text.trim();
     final newPassword = passwordController.text;
     final confirmPassword = confirmPasswordController.text;
 
-    // Check whether the new password matches its confirmation.
     if (newPassword.isNotEmpty && newPassword != confirmPassword) {
       Fluttertoast.showToast(
         msg: 'Passwords do not match.',
@@ -110,7 +173,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
       return;
     }
 
-    // Check whether the required profile fields are filled in.
     if (username.isEmpty || email.isEmpty) {
       Fluttertoast.showToast(
         msg: 'Username and email are required.',
@@ -120,7 +182,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
       return;
     }
 
-    // Validate the password before performing any profile updates.
     if (newPassword.isNotEmpty && newPassword.length < 6) {
       Fluttertoast.showToast(
         msg: 'Password must be at least 6 characters.',
@@ -135,15 +196,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
     });
 
     try {
-      // Check if another account is already using this username.
-      final usernameQuery = await FirebaseFirestore.instance
-          .collection('users')
-          .where('username', isEqualTo: username)
-          .limit(1)
-          .get();
+      final db = FirebaseFirestore.instance;
 
-      if (usernameQuery.docs.isNotEmpty &&
-          usernameQuery.docs.first.id != user.uid) {
+      // Retrieve the current username from the user's profile.
+      final userRef = db.collection('users').doc(user.uid);
+      final userDoc = await userRef.get();
+
+      if (!userDoc.exists) {
+        throw StateError('User profile does not exist.');
+      }
+
+      final oldUsername =
+          (userDoc.data()?['username'] ?? '').toString().toLowerCase();
+
+      // Check whether the requested username is already taken.
+      final usernameDoc =
+          await db.collection('usernames').doc(username).get();
+
+      if (usernameDoc.exists &&
+          usernameDoc.data()?['uid'] != user.uid) {
         Fluttertoast.showToast(
           msg: 'Username is already taken.',
           backgroundColor: Colors.red,
@@ -159,19 +230,49 @@ class _EditProfilePageState extends State<EditProfilePage> {
         return;
       }
 
-      // Request email verification before changing the Firebase Auth email.
-      if (email != user.email) {
+      // Request verification if the email address is changing.
+      final emailChanged =
+          email.toLowerCase() != (user.email ?? '').toLowerCase();
+
+      if (emailChanged) {
         await user.verifyBeforeUpdateEmail(email);
       }
 
-      // Update the profile document belonging to the authenticated user.
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .update({
-        'username': username,
-        'email': email,
-      });
+      // Update username records together.
+      if (username != oldUsername) {
+        final batch = db.batch();
+
+        if (oldUsername.isNotEmpty) {
+          batch.delete(
+            db.collection('usernames').doc(oldUsername),
+          );
+        }
+
+        batch.set(
+          db.collection('usernames').doc(username),
+          {
+            'uid': user.uid,
+            'email': (user.email ?? '').trim().toLowerCase(),
+          },
+        );
+
+        batch.update(userRef, {
+          'username': username,
+        });
+
+        // Keep the email lookup synchronized with the new username
+        final currentEmail = (user.email ?? '').trim().toLowerCase();
+
+        batch.set (
+          db.collection('emails').doc(currentEmail),
+          {
+            'uid': user.uid,
+            'username': username,
+          },
+          SetOptions(merge:true),
+        );
+        await batch.commit();
+      }
 
       // Update the password only when the user entered a new one.
       if (newPassword.isNotEmpty) {
@@ -179,14 +280,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
       }
 
       Fluttertoast.showToast(
-        msg: 'Profile updated successfully!',
+        msg: emailChanged
+            ? 'Profile updated. Please verify your new email.'
+            : 'Profile updated successfully!',
         backgroundColor: const Color(0xFF002366),
         textColor: Colors.white,
       );
 
       if (!mounted) return;
 
-      // Return to the previous page using GoRouter.
       context.pop();
     } on FirebaseAuthException catch (e) {
       String message = 'Unable to update profile.';
@@ -208,6 +310,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         textColor: Colors.white,
       );
     } catch (e) {
+      debugPrint('Save profile error: $e');
+
       Fluttertoast.showToast(
         msg: 'Unable to update profile. Please try again.',
         backgroundColor: Colors.red,
@@ -221,6 +325,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       });
     }
   }
+
 
   @override
   Widget build(BuildContext context) {

@@ -34,22 +34,6 @@ class AuthService {
         return false;
       }
 
-      // Check whether the email already has a lookup record.
-      final existingEmail =
-          await db.collection('emails').doc(normalizedEmail).get();
-
-      if (existingEmail.exists) {
-        Fluttertoast.showToast(
-          msg: 'An account already exists with this email.',
-          toastLength: Toast.LENGTH_SHORT,
-          gravity: ToastGravity.BOTTOM,
-          backgroundColor: Colors.red,
-          textColor: Colors.white,
-          fontSize: 14.0,
-        );
-        return false;
-      }
-
       // Create the Firebase Authentication account.
       final credential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
