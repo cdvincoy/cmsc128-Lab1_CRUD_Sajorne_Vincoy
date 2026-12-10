@@ -1,38 +1,87 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:todo_list/models/categories.dart';
 
 class CategoryActions {
-  final CollectionReference categoriesCollection =
+  final CollectionReference<Map<String, dynamic>>
+      categoriesCollection =
       FirebaseFirestore.instance.collection('categories');
 
-  Future<void> createCategories() async {
-    final snapshot = await categoriesCollection.get();
+  // Get the current authenticated user's UID.
+  String get _currentUid {
+    final user = FirebaseAuth.instance.currentUser;
 
-    if (snapshot.docs.isEmpty) {
-      // Create default categories
-      final defaultCategories = [
-        'Work',
-        'Personal',
-        'Shopping',
-        'Health',
-        'School',
-      ];
-
-      for (final category in defaultCategories) {
-        await categoriesCollection.add({
-          'name': category,
-        });
-      }
+    if (user == null) {
+      throw StateError('User must be signed in.');
     }
+
+    return user.uid;
   }
 
+  // Default categories are added manually in Firebase Console.
+  // Each default category must have isDefault: true.
+
+  // Read shared default categories and the current user's
+  // custom categories.
+  Query<Map<String, dynamic>> _visibleCategoriesQuery(
+    String uid,
+  ) {
+    return categoriesCollection.where(
+      Filter.or(
+        Filter('isDefault', isEqualTo: true),
+        Filter('ownerUid', isEqualTo: uid),
+      ),
+    );
+  }
+
+  // Return Category objects with their document IDs.
+  Stream<List<Category>> readCategories() {
+    final uid = _currentUid;
+
+    return _visibleCategoriesQuery(uid)
+        .snapshots()
+        .map((snapshot) {
+      final categories = snapshot.docs
+          .map(Category.fromDocument)
+          .toList();
+
+      categories.sort(
+        (a, b) => a.name
+            .toLowerCase()
+            .compareTo(b.name.toLowerCase()),
+      );
+
+      return categories;
+    });
+  }
+
+  // ADDED: Return category names for AddTaskPage's dropdown.
+  Stream<List<String>> readCategoryNames() {
+    return readCategories().map(
+      (categories) => categories
+          .map((category) => category.name)
+          .toList(),
+    );
+  }
+
+  // Create a custom category owned by the current user.
   Future<bool> createCategory(String name) async {
-    final snapshot = await categoriesCollection.get();
+    final uid = _currentUid;
+    final trimmedName = name.trim();
+
+    if (trimmedName.isEmpty) {
+      return false;
+    }
+
+    final snapshot =
+        await _visibleCategoriesQuery(uid).get();
 
     final alreadyExists = snapshot.docs.any((doc) {
-      final category = doc.data() as Map<String, dynamic>;
+      final existingName =
+          (doc.data()['name'] as String).trim();
 
-      return (category['name'] as String).trim().toLowerCase() ==
-          name.trim().toLowerCase();
+      return existingName.toLowerCase() ==
+          trimmedName.toLowerCase();
     });
 
     if (alreadyExists) {
@@ -40,66 +89,104 @@ class CategoryActions {
     }
 
     await categoriesCollection.add({
-      'name': name.trim(),
+      'name': trimmedName,
+      'ownerUid': uid,
+      'isDefault': false,
     });
 
     return true;
   }
 
-  Stream<List<String>> readCategories() {
-    return categoriesCollection.snapshots().map((snapshot) {
-      return snapshot.docs.map((doc) {
-        final category = doc.data() as Map<String, dynamic>;
-        return category['name'] as String;
-      }).toList();
-    });
-  }
-
+  // Update only the current user's custom category.
+  // categoryId is the Firestore document ID.
   Future<bool> updateCategory(
-    String oldName,
+    String categoryId,
     String newName,
   ) async {
-    final snapshot = await categoriesCollection.get();
+    final uid = _currentUid;
+    final trimmedName = newName.trim();
 
-    final alreadyExists = snapshot.docs.any((doc) {
-      final category = doc.data() as Map<String, dynamic>;
-
-      return (category['name'] as String).trim().toLowerCase() ==
-          newName.trim().toLowerCase();
-    });
-
-    if (alreadyExists) {
+    if (trimmedName.isEmpty) {
       return false;
     }
 
-    for (final doc in snapshot.docs) {
-      final category = doc.data() as Map<String, dynamic>;
+    final docRef =
+        categoriesCollection.doc(categoryId);
 
-      if ((category['name'] as String).trim().toLowerCase() ==
-          oldName.trim().toLowerCase()) {
-        await doc.reference.update({
-          'name': newName.trim(),
-        });
+    try {
+      final doc = await docRef.get();
 
-        break;
+      if (!doc.exists) {
+        return false;
       }
-    }
 
-    return true;
+      final data = doc.data()!;
+
+      // Prevent editing default categories or
+      // categories owned by another user.
+      if (data['isDefault'] == true ||
+          data['ownerUid'] != uid) {
+        return false;
+      }
+
+      final snapshot =
+          await _visibleCategoriesQuery(uid).get();
+
+      final alreadyExists = snapshot.docs.any((otherDoc) {
+        if (otherDoc.id == categoryId) {
+          return false;
+        }
+
+        final existingName =
+            (otherDoc.data()['name'] as String).trim();
+
+        return existingName.toLowerCase() ==
+            trimmedName.toLowerCase();
+      });
+
+      if (alreadyExists) {
+        return false;
+      }
+
+      await docRef.update({
+        'name': trimmedName,
+      });
+
+      return true;
+    } on FirebaseException {
+      return false;
+    }
   }
 
-  Future<void> deleteCategory(String categoryName) async {
-    final snapshot = await categoriesCollection.get();
+  // Delete only the current user's custom category.
+  // categoryId is the Firestore document ID.
+  Future<bool> deleteCategory(String categoryId) async {
+    final uid = _currentUid;
 
-    for (final doc in snapshot.docs) {
-      final category = doc.data() as Map<String, dynamic>;
+    final docRef =
+        categoriesCollection.doc(categoryId);
 
-      if ((category['name'] as String).trim().toLowerCase() ==
-          categoryName.trim().toLowerCase()) {
-        await doc.reference.delete();
+    try {
+      final doc = await docRef.get();
 
-        break;
+      if (!doc.exists) {
+        return false;
       }
+
+      final data = doc.data()!;
+
+      // Prevent deleting default categories or
+      // categories owned by another user.
+      if (data['isDefault'] == true ||
+          data['ownerUid'] != uid) {
+        return false;
+      }
+
+      await docRef.delete();
+
+      return true;
+    } on FirebaseException {
+      return false;
     }
   }
 }

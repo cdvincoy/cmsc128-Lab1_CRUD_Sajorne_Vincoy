@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:go_router/go_router.dart';
+
 import 'package:todo_list/models/task.dart';
 import 'package:todo_list/service/category_actions.dart';
 import 'package:todo_list/helper_functions/category_method.dart';
@@ -11,21 +14,27 @@ class AddTaskPage extends StatefulWidget {
 }
 
 class _AddTaskPageState extends State<AddTaskPage> {
+
+  // Handles category-related Firestore operations
   final CategoryActions categoryActions = CategoryActions();
+
+  // Controls and stores the task title entered by the user
   final TextEditingController titleController = TextEditingController();
 
+  // Stores the values selected in the task form
   String? selectedCategory;
   String? selectedPriority;
   DateTime? selectedDueDate;
   TimeOfDay? selectedDueTime;
 
+  // Releases the text controller when this page is removed.
   @override
   void dispose() {
     titleController.dispose();
     super.dispose();
   }
 
-  // Select due date
+  // Selects the task's due date using Flutter's date picker.
   Future<void> selectDueDate() async {
     final DateTime? pickedDate = await showDatePicker(
       context: context,
@@ -34,6 +43,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
       lastDate: DateTime(2100),
     );
 
+    // Updates the selected date if the user chooses one.
     if (pickedDate != null) {
       setState(() {
         selectedDueDate = pickedDate;
@@ -41,13 +51,14 @@ class _AddTaskPageState extends State<AddTaskPage> {
     }
   }
 
-  // Select due time
+  // Selects the task's due time using Flutter's time picker.
   Future<void> selectDueTime() async {
     final TimeOfDay? pickedTime = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.now(),
     );
 
+    // Updates the selected time if the user chooses one.
     if (pickedTime != null) {
       setState(() {
         selectedDueTime = pickedTime;
@@ -55,8 +66,24 @@ class _AddTaskPageState extends State<AddTaskPage> {
     }
   }
 
-  // Create task
+  // Validates the form and prepares a new task.
   void addTask() {
+
+    // Gets the currently authenticated Firebase user.
+    final user = FirebaseAuth.instance.currentUser;
+
+    // Prevents users who are not logged in from creating tasks.
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please sign in before creating a task.'),
+        ),
+      );
+
+      return;
+    }
+
+    // Checks whether all required task information is provided.
     if (titleController.text.trim().isEmpty ||
         selectedCategory == null ||
         selectedPriority == null ||
@@ -71,7 +98,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
       return;
     }
 
-    // Combine selected date and time
+    // Combines the selected date and time into one DateTime value.
     final DateTime finalDueDate = DateTime(
       selectedDueDate!.year,
       selectedDueDate!.month,
@@ -80,8 +107,15 @@ class _AddTaskPageState extends State<AddTaskPage> {
       selectedDueTime!.minute,
     );
 
+    // Creates a Task object using the information entered by the user.
     final Task newTask = Task(
       id: '',
+
+      // Assigns the task to the currently authenticated Firebase user.
+      // This UID identifies the owner of the task.
+      // ownerUid matches request.auth.uid before accepting the write.
+      ownerUid: user.uid,
+
       title: titleController.text.trim(),
       dueDate: finalDueDate,
       timeCreated: DateTime.now(),
@@ -90,8 +124,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
       isCompleted: false,
     );
 
-    // Return the task to TasksPage
-    Navigator.pop(context, newTask);
+    // Returns the newly created Task object to TasksPage.
+    // TasksPage will pass it to TasksActions for Firestore creation.
+    // GoRouter supports returning values through context.pop().
+    context.pop(newTask);
   }
 
   @override
@@ -104,9 +140,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
         backgroundColor: const Color(0xFFF7F7F9),
         elevation: 0,
 
+        // Returns to the previous page using GoRouter.
         leading: IconButton(
           onPressed: () {
-            Navigator.pop(context);
+            context.pop();
           },
 
           icon: const Icon(
@@ -133,10 +170,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
 
           children: [
+
             // TASK TITLE
             const Text(
               'Task',
-
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -145,6 +182,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
             const SizedBox(height: 8),
 
+            // Accepts the task title from the user.
             TextField(
               controller: titleController,
 
@@ -169,13 +207,13 @@ class _AddTaskPageState extends State<AddTaskPage> {
               children: [
                 const Text(
                   'Category',
-
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
 
+                // Opens the category management dialog.
                 IconButton(
                   onPressed: () {
                     showManageCategoriesBox(
@@ -194,6 +232,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
             const SizedBox(height: 8),
 
+            // Displays categories retrieved from Firestore.
             Container(
               width: double.infinity,
 
@@ -207,15 +246,18 @@ class _AddTaskPageState extends State<AddTaskPage> {
               ),
 
               child: StreamBuilder<List<String>>(
-                stream: categoryActions.readCategories(),
+                stream: categoryActions.readCategoryNames(),
+
                 builder: (context, snapshot) {
                   final categories = snapshot.data ?? [];
 
                   return DropdownButtonFormField<String>(
                     initialValue: selectedCategory,
+
                     decoration: const InputDecoration(
                       labelText: 'Select a category',
                     ),
+
                     items: [
                       ...categories.map(
                         (category) {
@@ -226,25 +268,30 @@ class _AddTaskPageState extends State<AddTaskPage> {
                         },
                       ),
 
+                      // Allows the user to create a new category.
                       const DropdownMenuItem<String>(
                         value: '__create_category__',
                         child: Text('+ Add New Category'),
                       ),
                     ],
+
                     onChanged: (value) async {
+
+                      // Opens the create-category dialog.
                       if (value == '__create_category__') {
-                        final category =
-                            await showCreateCategoryBox(
+                        final category = await showCreateCategoryBox(
                           context,
                           categoryActions,
                         );
 
+                        // Updates the selected category if one was created.
                         if (category != null && mounted) {
                           setState(() {
                             selectedCategory = category;
                           });
                         }
                       } else {
+                        // Stores the category selected by the user.
                         setState(() {
                           selectedCategory = value;
                         });
@@ -260,7 +307,6 @@ class _AddTaskPageState extends State<AddTaskPage> {
             // PRIORITY
             const Text(
               'Priority',
-
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -269,6 +315,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
             const SizedBox(height: 8),
 
+            // Displays the available priority levels.
             Row(
               children: [
                 _priorityButton('High'),
@@ -288,7 +335,6 @@ class _AddTaskPageState extends State<AddTaskPage> {
             // DUE DATE
             const Text(
               'Due Date',
-
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -297,6 +343,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
             const SizedBox(height: 8),
 
+            // Opens the date picker when tapped.
             GestureDetector(
               onTap: selectDueDate,
 
@@ -311,10 +358,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
                 ),
 
                 child: Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
 
                   children: [
+                    // Shows the selected date or a placeholder.
                     Text(
                       selectedDueDate == null
                           ? 'Select a date'
@@ -343,7 +390,6 @@ class _AddTaskPageState extends State<AddTaskPage> {
             // DUE TIME
             const Text(
               'Due Time',
-
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -352,6 +398,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
             const SizedBox(height: 8),
 
+            // Opens the time picker when tapped.
             GestureDetector(
               onTap: selectDueTime,
 
@@ -366,10 +413,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
                 ),
 
                 child: Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
 
                   children: [
+                    // Shows the selected time or a placeholder.
                     Text(
                       selectedDueTime == null
                           ? 'Select a time'
@@ -399,6 +446,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
               height: 55,
 
               child: ElevatedButton(
+                // Validates the form and prepares the task.
                 onPressed: addTask,
 
                 style: ElevatedButton.styleFrom(
@@ -413,7 +461,6 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
                 child: const Text(
                   'ADD TASK',
-
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
@@ -427,13 +474,17 @@ class _AddTaskPageState extends State<AddTaskPage> {
     );
   }
 
-  // Priority button
+  // Builds a selectable priority button.
   Widget _priorityButton(String text) {
+
+    // Checks whether this priority is currently selected.
     final bool isSelected = selectedPriority == text;
 
     return Expanded(
       child: GestureDetector(
         onTap: () {
+
+          // Updates the selected priority.
           setState(() {
             selectedPriority = text;
           });
